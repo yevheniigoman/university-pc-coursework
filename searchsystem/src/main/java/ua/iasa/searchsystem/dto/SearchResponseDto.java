@@ -1,3 +1,5 @@
 package ua.iasa.searchsystem.dto;
 
-public record SearchResponseDto(int docId) {}
+import java.util.List;
+
+public record SearchResponseDto(int amount, List<SearchResultDto> results) {}

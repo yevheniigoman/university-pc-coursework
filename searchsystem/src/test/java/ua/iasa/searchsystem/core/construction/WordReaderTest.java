@@ -15,21 +15,14 @@ import java.util.stream.Stream;
 public class WordReaderTest {
     @ParameterizedTest
     @MethodSource("argumentsProvider")
-    public void test() throws IOException {
-        String text = """
-                hello, how  ;are   you? i   :am fine...
-                """;
-        var stringReader = new StringReader(text);
-
+    public void test(String text, List<String> words) throws IOException {
         var res = new ArrayList<String>();
-        try (var reader = new WordReader(stringReader)) {
+        try (var reader = new WordReader(new StringReader(text))) {
             while (reader.hasNext()) {
                 res.add(reader.read());
             }
         }
-
-        var actual = List.of("hello", "how", "are", "you", "i", "am", "fine");
-        assertIterableEquals(res, actual);
+        assertIterableEquals(res, words);
     }
 
     static Stream<Arguments> argumentsProvider() {
@@ -39,7 +32,7 @@ public class WordReaderTest {
                 List.of("hello", "how", "are", "you", "i", "am", "fine")
             ),
             Arguments.of(
-                "hello, how  ;are   you? i...   :am fine.",
+                "**hello how  ;are   you? i...   :am fine.",
                 List.of("hello", "how", "are", "you", "i", "am", "fine")
             )
         );

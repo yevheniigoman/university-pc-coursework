@@ -18,7 +18,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Map;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 import java.util.concurrent.CompletableFuture;
@@ -32,6 +34,7 @@ public class Controller {
     private final WebSocketHandler webSocketHandler;
 
     private volatile InvertedIndex index = new AdvancedConcurrentInvertedIndex();
+    private volatile Map<Integer, String> documentNames = Map.of();
     private volatile StatsDto stats = new StatsDto(0, 0, 0);
     private AtomicBoolean indexing = new AtomicBoolean(false);
 
@@ -52,6 +55,7 @@ public class Controller {
         }
 
         var nextIndex = new AdvancedConcurrentInvertedIndex();
+        var nextDocumentNames = new HashMap<Integer, String>();
 
         var queue = new ConcurrentLinkedQueue<DocumentMetadata>();
         int queueSize = 0;
@@ -61,7 +65,9 @@ public class Controller {
             for (Path path : stream) {
                 if (Files.isRegularFile(path)) {
                     queueSize++;
-                    queue.add(new DefaultDocumentMetadata(id++, path.toString()));
+                    queue.add(new DefaultDocumentMetadata(id, path.toString()));
+                    nextDocumentNames.put(id, path.getFileName().toString());
+                    id++;
                 }
             }
         }
@@ -98,6 +104,7 @@ public class Controller {
             .thenRun(() -> {
                 long buildTime = (System.nanoTime() - start) / 1_000_000;
                 index = nextIndex;
+                documentNames = nextDocumentNames;
                 stats = new StatsDto(numDocuments, buildTime, numThreads);
                 scheduledExecutor.shutdownNow();
                 if (latestReportedProgress.get() != 100) {
@@ -110,17 +117,19 @@ public class Controller {
     }
 
     @PostMapping("/api/search")
-    public ResponseEntity<List<SearchResponseDto>> search(@RequestBody SearchRequestDto requestBody) {
+    public ResponseEntity<SearchResponseDto> search(@RequestBody SearchRequestDto requestBody) {
         String query = requestBody.query();
         var postings = index.get(query.toLowerCase());
 
-        List<SearchResponseDto> dtos;
+        List<SearchResultDto> results;
         if (postings == null) {
-            dtos = List.of();
+            results = List.of();
         } else {
-            dtos = postings.stream().map(id -> new SearchResponseDto(id)).toList();
+            results = postings.stream().map(id ->
+                    new SearchResultDto(id, documentNames.get(id))).toList();
         }
-        return ResponseEntity.status(HttpStatus.OK).body(dtos);
+        var responseBody = new SearchResponseDto(results.size(), results);
+        return ResponseEntity.status(HttpStatus.OK).body(responseBody);
     }
 
     @GetMapping("/api/stats")

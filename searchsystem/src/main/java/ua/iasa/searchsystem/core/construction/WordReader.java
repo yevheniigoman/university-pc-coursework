@@ -3,6 +3,7 @@ package ua.iasa.searchsystem.core.construction;
 import java.io.Reader;
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 class WordReader implements Closeable {
@@ -12,7 +13,7 @@ class WordReader implements Closeable {
     private final StringBuilder sb = new StringBuilder();
 
     public WordReader(Reader reader) throws IOException {
-        this.reader = reader;
+        this.reader = Objects.requireNonNull(reader);
         read();
     }
 

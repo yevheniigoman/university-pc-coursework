@@ -25,7 +25,7 @@ public class InvertedIndexConstructionRoutine implements Callable<Void> {
         while ((doc = queue.poll()) != null) {
             try (var reader = new WordReader(new BufferedReader(new FileReader(doc.path())))) {
                 while (reader.hasNext()) {
-                    index.put(reader.read(), doc.id());
+                    index.put(reader.read().toLowerCase(), doc.id());
                 }
             }
             progress.incrementAndGet();
