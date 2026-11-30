@@ -2,7 +2,6 @@ package ua.iasa.searchsystem;
 
 import ua.iasa.searchsystem.dto.*;
 import ua.iasa.searchsystem.core.InvertedIndex;
-import ua.iasa.searchsystem.core.ConcurrentInvertedIndex;
 import ua.iasa.searchsystem.core.AdvancedConcurrentInvertedIndex;
 import ua.iasa.searchsystem.core.construction.DocumentMetadata;
 import ua.iasa.searchsystem.core.construction.DefaultDocumentMetadata;
@@ -18,20 +17,27 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.*;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutorService;
+import java.util.List;
+import java.util.ArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @RestController
 public class Controller {
+    private final WebSocketHandler webSocketHandler;
+
     private volatile InvertedIndex index = new AdvancedConcurrentInvertedIndex();
-    private final AtomicInteger documents = new AtomicInteger(0);
-    private final AtomicInteger threads = new AtomicInteger(0);
-    private final AtomicLong buildTime = new AtomicLong(0);
+    private volatile StatsDto stats = new StatsDto(0, 0, 0);
+    private AtomicBoolean indexing = new AtomicBoolean(false);
+
+    public Controller(WebSocketHandler webSocketHandler) {
+        this.webSocketHandler = webSocketHandler;
+    }
 
     @GetMapping("/api/health")
     public ResponseEntity<HealthDto> health() {
@@ -40,47 +46,73 @@ public class Controller {
     }
 
     @PostMapping("/api/index")
-    public ResponseEntity<IndexResponseDto> index(@RequestBody IndexRequestDto requestBody) throws IOException {
-        InvertedIndex newIndex = new ConcurrentInvertedIndex();
+    public ResponseEntity<Void> index(@RequestBody IndexRequestDto requestBody) throws IOException {
+        if (!indexing.compareAndSet(false, true)) {
+            return ResponseEntity.status(HttpStatus.LOCKED).build();
+        }
 
-        Queue<DocumentMetadata> queue = new ConcurrentLinkedQueue<>();
+        var nextIndex = new AdvancedConcurrentInvertedIndex();
+
+        var queue = new ConcurrentLinkedQueue<DocumentMetadata>();
+        int queueSize = 0;
         Path dir = Paths.get("../data/D1GB");
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             int id = 1;
             for (Path path : stream) {
                 if (Files.isRegularFile(path)) {
+                    queueSize++;
                     queue.add(new DefaultDocumentMetadata(id++, path.toString()));
                 }
             }
         }
-        int numDocuments = queue.size();
-        int numThreads = requestBody.threads();
 
-        List<Future<Void>> futures = new ArrayList<>();
-        try (ExecutorService executor = Executors.newFixedThreadPool(numThreads)) {
-            long start = System.nanoTime();
-            for (int i = 0; i < numThreads; i++) {
-                futures.add(executor.submit(new InvertedIndexConstructionRoutine(queue, newIndex)));
-            }
-            for (var future : futures) {
-                future.get();
-            }
-            buildTime.set((System.nanoTime() - start) / 1_000_000);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
+        int numThreads = requestBody.threads();
+        var executor = Executors.newFixedThreadPool(numThreads);
+        var futures = new ArrayList<CompletableFuture<Void>>();
+        var processed = new AtomicInteger(0);
+
+        long start = System.nanoTime();
+        for (int i = 0; i < numThreads; i++) {
+            var future = CompletableFuture.supplyAsync(() -> {
+                try {
+                    var routine = new InvertedIndexConstructionRoutine(queue, nextIndex, processed);
+                    return routine.call();
+                } catch (Exception e) {
+                    throw new CompletionException(e);
+                }
+            }, executor);
+            futures.add(future);
         }
 
-        index = newIndex;
-        documents.set(numDocuments);
-        threads.set(numThreads);
-        var responseBody = new IndexResponseDto("ok", numDocuments, buildTime.get());
-        return ResponseEntity.status(HttpStatus.OK).body(responseBody);
+        var latestReportedProgress = new AtomicInteger(0);
+        int numDocuments = queueSize;
+        Runnable progressTask = () -> {
+            int percents = (int) ((double)processed.get() / numDocuments * 100);
+            webSocketHandler.reportProgress(percents);
+            latestReportedProgress.set(percents);
+        };
+        var scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
+        scheduledExecutor.scheduleAtFixedRate(progressTask, 0, 2, TimeUnit.SECONDS);
+
+        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
+            .thenRun(() -> {
+                long buildTime = (System.nanoTime() - start) / 1_000_000;
+                index = nextIndex;
+                stats = new StatsDto(numDocuments, buildTime, numThreads);
+                scheduledExecutor.shutdownNow();
+                if (latestReportedProgress.get() != 100) {
+                    webSocketHandler.reportProgress(100);
+                }
+                indexing.set(false);
+            });
+
+        return ResponseEntity.status(HttpStatus.ACCEPTED).build();
     }
 
     @PostMapping("/api/search")
     public ResponseEntity<List<SearchResponseDto>> search(@RequestBody SearchRequestDto requestBody) {
         String query = requestBody.query();
-        SortedSet<Integer> postings = index.get(query.toLowerCase());
+        var postings = index.get(query.toLowerCase());
 
         List<SearchResponseDto> dtos;
         if (postings == null) {
@@ -93,7 +125,6 @@ public class Controller {
 
     @GetMapping("/api/stats")
     public ResponseEntity<StatsDto> stats() {
-        var body = new StatsDto(documents.get(), buildTime.get(), threads.get());
-        return ResponseEntity.status(HttpStatus.OK).body(body);
+        return ResponseEntity.status(HttpStatus.OK).body(stats);
     }
 }
