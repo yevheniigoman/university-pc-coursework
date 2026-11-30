@@ -209,9 +209,6 @@ public class AdvancedConcurrentInvertedIndex implements InvertedIndex {
         return size.get();
     }
 
-    @Override
-    public void clear() {}
-
     static int tableSizeFor(int capacity) {
         int n = -1 >>> Integer.numberOfLeadingZeros(capacity - 1);
         return (n < 0) ? 1 : (n >= MAXIMUM_INITIAL_CAPACITY) ? MAXIMUM_INITIAL_CAPACITY : n + 1;
