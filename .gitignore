@@ -3,3 +3,6 @@ data
 searchsystem/.idea
 searchsystem/target
 searchsystem/README.md
+
+webui/node_modules
+webui/dist
