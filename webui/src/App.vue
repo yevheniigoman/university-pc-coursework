@@ -1,7 +1,15 @@
-<script setup></script>
+<script setup>
+import IndexingSection from '@/components/IndexingSection.vue';
+</script>
 
 <template>
-  <h1>App</h1>
+  <main>
+    <div>
+      <IndexingSection />
+      <div></div>
+      <section></section>
+    </div>
+  </main>
 </template>
 
 <style scoped></style>
