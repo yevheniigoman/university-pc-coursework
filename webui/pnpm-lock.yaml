@@ -11,9 +11,6 @@ importers:
       '@vueuse/core':
         specifier: ^15.1.0
         version: 15.1.0(vue@3.5.46(typescript@7.0.2))
-      tailwindcss:
-        specifier: ^4.3.5
-        version: 4.3.5
       vue:
         specifier: ^3.5.42
         version: 3.5.46(typescript@7.0.2)
@@ -888,9 +885,6 @@ packages:
 
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
-
-  tailwindcss@4.3.5:
-    resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
 
   tinyexec@1.4.0:
     resolution: {integrity: sha512-PV6lIcJQh57aFeJDwx16JNHmgFRh5xguzallrDW1qe8nAghYgr5MKz2K5k7wEyV/ygZhdnIAP8+HZSarHPBCsg==}
@@ -1860,8 +1854,6 @@ snapshots:
 
   std-env@4.3.0:
     optional: true
-
-  tailwindcss@4.3.5: {}
 
   tinyexec@1.4.0:
     optional: true

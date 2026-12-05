@@ -29,9 +29,11 @@ async function startIndexing() {
     })
     if (!response.ok) {
       console.log(response.status);
+      return;
     }
   } catch (error) {
     console.log(error.message);
+    return;
   }
 
   isIndexing.value = true;
@@ -84,7 +86,6 @@ async function startIndexing() {
       <div>
         <button
           type="submit"
-          id="start-indexing-btn"
           class="px-3 py-2 border rounded-sm bg-green-600">
           Виконати індексацію
         </button>
@@ -110,27 +111,22 @@ async function startIndexing() {
         </div>
       </div>
     </template>
+    <template v-else>
+      <div>Індексацію не виконано.</div>
+    </template>
   </section>  
 </template>
 
 <style scoped>
+  section {
+    padding: 1rem;
+  }
+
   input[name="threads"] {
     padding-inline: 0.75rem;
     padding-block: 0.25rem;
     border: 1px solid darkgrey;
     border-radius: 0.25rem;
-  }
-
-  #start-indexing-btn {
-    padding-inline: 1rem;
-    padding-block: 0.375rem;
-    border: none;
-    border-radius: 0.25rem;
-    color: white;
-    background-color: hsl(150, 63%, 39%);
-
-    &:hover {
-      background-color: hsl(150, 63%, 34%);
-    }
+    font-size: 1rem;
   }
 </style>
