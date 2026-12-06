@@ -1,15 +1,18 @@
 services:
-  search:
-    image: courseworkpc/search
+  backend:
+    image: university-pc-coursework/backend
     build:
       context: searchsystem
-      dockerfile: ./src/main/docker/Dockerfile.jvm
+      dockerfile: Dockerfile
     ports:
       - "8080:8080"
-    depends_on:
-      - ollama
-
-  ollama:
-    image: ollama/ollama
+    volumes:
+      - ./data/D184MB:/app/data/D184MB:ro
+      - ./data/D1GB:/app/data/D1GB:ro
+  webui:
+    image: university-pc-coursework/webui
+    build:
+      context: webui
+      dockerfile: Dockerfile
     ports:
-      - "11434:11434"
+      - "3000:3000"

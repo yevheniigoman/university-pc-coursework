@@ -16,6 +16,6 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(webSocketHandler, "/progress").setAllowedOrigins("http://localhost:5173");
+        registry.addHandler(webSocketHandler, "/progress").setAllowedOrigins("http://localhost:3000");
     }
 }
