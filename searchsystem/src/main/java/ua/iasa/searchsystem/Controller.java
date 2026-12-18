@@ -106,6 +106,7 @@ public class Controller {
                 index = nextIndex;
                 documentNames = nextDocumentNames;
                 stats = new StatsDto(numDocuments, buildTime, numThreads);
+                executor.shutdownNow();
                 scheduledExecutor.shutdownNow();
                 if (latestReportedProgress.get() != 100) {
                     webSocketHandler.reportProgress(100);
