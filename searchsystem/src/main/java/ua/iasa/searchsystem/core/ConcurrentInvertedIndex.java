@@ -13,7 +13,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.CountDownLatch;
 
 public class ConcurrentInvertedIndex implements InvertedIndex {
-    record Node(int hash, String term, SortedSet<Integer> postings) implements Entry {}
+    record Node(int hash, String term, LinkedList<Integer> postings) implements Entry {}
     record ResizeState(LinkedList<Node>[] tab, LinkedList<Node>[] nextTab, AtomicInteger nextIdx, CountDownLatch latch) {}
 
     private static final int DEFAULT_INITIAL_CAPACITY = 1 << 5;
@@ -68,7 +68,7 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
         try {
             int bucketIdx = bucketIndex(table, hash);
             if (table[bucketIdx] == null) {
-                var newNode = new Node(hash, term, new TreeSet<>(Set.of(docId)));
+                var newNode = new Node(hash, term, new LinkedList<>(List.of(docId)));
                 table[bucketIdx] = new LinkedList<>(List.of(newNode));
                 size.incrementAndGet();
             } else {
@@ -77,12 +77,26 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
                 for (Node node : bucket) {
                     if (node.term.equals(term)) {
                         termFound = true;
-                        node.postings.add(docId);
+                        if (node.postings.isEmpty() || docId > node.postings.getLast()) {
+                            node.postings.addLast(docId);
+                        } else {
+                            var iterator = node.postings.listIterator();
+                            while (iterator.hasNext()) {
+                                int current = iterator.next();
+                                if (current == docId) {
+                                    break;
+                                } else if (current > docId) {
+                                    iterator.previous();
+                                    iterator.add(docId);
+                                    break;
+                                }
+                            }
+                        }
                         break;
                     }
                 }
                 if (!termFound) {
-                    var newNode = new Node(hash, term, new TreeSet<>(Set.of(docId)));
+                    var newNode = new Node(hash, term, new LinkedList<>(List.of(docId)));
                     bucket.addLast(newNode);
                     size.incrementAndGet();
                 }
@@ -97,11 +111,11 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
     }
 
     @Override
-    public SortedSet<Integer> get(String term) {
+    public List<Integer> get(String term) {
         Objects.requireNonNull(term);
 
         if (table == null) {
-            return null;
+            return List.of();
         }
 
         int hash = hash(term);
@@ -119,11 +133,11 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
                 LinkedList<Node> bucket = table[bucketIdx];
                 for (Node node : bucket) {
                     if (node.term.equals(term)) {
-                        return new TreeSet<>(node.postings);
+                        return new LinkedList<>(node.postings);
                     }
                 }
             }
-            return null;
+            return List.of();
         } finally {
             strides[strideIdx].unlock();
         }

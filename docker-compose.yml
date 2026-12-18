@@ -7,8 +7,8 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ./data/D184MB:/app/data/D184MB:ro
-      - ./data/D1GB:/app/data/D1GB:ro
+      - ./searchsystem/data/D184MB:/app/data/D184MB:ro
+      - ./searchsystem/data/D1GB:/app/data/D1GB:ro
   webui:
     image: university-pc-coursework/webui
     build:

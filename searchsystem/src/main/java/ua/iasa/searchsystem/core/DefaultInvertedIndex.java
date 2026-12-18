@@ -2,8 +2,8 @@ package ua.iasa.searchsystem.core;
 
 import java.util.*;
 
-public class DefaultInvertedIndex implements InvertedIndex {
-    record Node(int hash, String term, SortedSet<Integer> postings) implements Entry {}
+public class DefaultInvertedIndex {
+    record Node(int hash, String term, SortedSet<Integer> postings) {}
 
     private static final int DEFAULT_INITIAL_CAPACITY = 32;
     private static final double LOAD_FACTOR = 0.75;
@@ -21,7 +21,6 @@ public class DefaultInvertedIndex implements InvertedIndex {
        size = 0;
     }
 
-    @Override
     public void put(String term, int docId) {
         Objects.requireNonNull(term);
 
@@ -56,7 +55,6 @@ public class DefaultInvertedIndex implements InvertedIndex {
         }
     }
 
-    @Override
     public SortedSet<Integer> get(String term) {
         Objects.requireNonNull(term);
 
@@ -78,7 +76,6 @@ public class DefaultInvertedIndex implements InvertedIndex {
         return null;
     }
 
-    @Override
     public int size() {
         return size;
     }

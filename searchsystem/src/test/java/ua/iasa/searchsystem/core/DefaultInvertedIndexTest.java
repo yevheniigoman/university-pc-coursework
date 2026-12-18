@@ -9,7 +9,7 @@ public class DefaultInvertedIndexTest {
     @Test
     public void whenThresholdExceeds_thenResizeWithPreservingExistingItems() {
         int initialCapacity = 2;
-        InvertedIndex index = new DefaultInvertedIndex(initialCapacity);
+        var index = new DefaultInvertedIndex(initialCapacity);
         index.put("football", 1);
         index.put("football", 2);
         index.put("football", 3);
@@ -31,7 +31,7 @@ public class DefaultInvertedIndexTest {
 
     @Test
     public void whenAddExistingTermWithDifferentDocId_thenAppendDocIdToTermPostings() {
-        InvertedIndex index = new DefaultInvertedIndex();
+        var index = new DefaultInvertedIndex();
         index.put("hello", 1);
         index.put("hello", 2);
         index.put("hello", 3);
@@ -42,7 +42,7 @@ public class DefaultInvertedIndexTest {
 
     @Test
     public void whenAddExistingTermWithExistingDocId_thenDoNotStoreDuplicateDocId() {
-        InvertedIndex index = new DefaultInvertedIndex();
+        var index = new DefaultInvertedIndex();
         index.put("hello", 3);
         index.put("hello", 4);
         index.put("hello", 4);

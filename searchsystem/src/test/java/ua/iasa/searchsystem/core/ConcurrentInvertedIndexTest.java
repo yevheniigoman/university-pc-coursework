@@ -1,11 +1,14 @@
 package ua.iasa.searchsystem.core;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Disabled;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 
-import java.util.SortedSet;
+import java.util.LinkedList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.CountDownLatch;
@@ -96,7 +99,7 @@ public class ConcurrentInvertedIndexTest {
         index.put("hello", 2);
         index.put("hello", 3);
 
-        SortedSet<Integer> postings = index.get("hello");
+        List<Integer> postings = index.get("hello");
         assertEquals(3, postings.size());
     }
 
@@ -107,13 +110,13 @@ public class ConcurrentInvertedIndexTest {
         index.put("hello", 4);
         index.put("hello", 4);
 
-        SortedSet<Integer> postings = index.get("hello");
+        List<Integer> postings = index.get("hello");
         assertEquals(2, postings.size());
     }
 
     @Test
     public void test() throws InterruptedException {
-        InvertedIndex defaultIndex = new DefaultInvertedIndex();
+        var defaultIndex = new DefaultInvertedIndex();
         for (var doc : docs) {
             for (var word : doc.words) {
                 defaultIndex.put(word, doc.id);
@@ -148,7 +151,7 @@ public class ConcurrentInvertedIndexTest {
                 var defaultPostings = defaultIndex.get(word);
                 assertNotNull(concurrentPostings, "word " + word);
                 assertNotNull(defaultPostings, "word " + word);
-                assertEquals(concurrentPostings, defaultPostings, "word " + word);
+                assertIterableEquals(concurrentPostings, defaultPostings, "word " + word);
             }
         }
     }
