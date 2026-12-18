@@ -1,0 +1,187 @@
+openapi: 3.1.0
+info:
+  title: Search system
+  version: 1.1.0
+  description: Search system
+paths:
+  /api/health:
+    get:
+      operationId: health
+      summary: Health
+      description: Returns server health and ollama status.
+      responses:
+        '200':
+          description: Status OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponseBody'
+
+  /api/index:
+    post:
+      operationId: indexing
+      summary: Index construction
+      description: Starts index construction if it is not in progress.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndexingRequestBody'
+            example:
+              threads: 4
+      responses:
+        '202':
+          description: Index construction has started.
+        '400':
+          description: Invalid request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexingValidationFailedResponseBody'
+              example:
+                message: numThreads must be greater than 0
+        '423':
+          description: Index construction has already started by another client.
+        '500':
+          description: Exception occured while indexing.
+
+  /api/search:
+    post:
+      operationId: search
+      summary: Search
+      description: |
+        Searches for specified words in inverted index and
+        returns documents that contain all specified words.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequestBody'
+            example:
+              query: "hello world"
+      responses:
+        '200':
+          description: Search completed successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResultsResponseBody'
+              example:
+                amount: 2
+                results:
+                  - id: 1
+                    name: 1.txt
+                  - id: 2
+                    name: 2.txt
+        '400':
+          description: Invalid request body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchValidationFailedResponseBody'
+              example:
+                message: query must be specified
+  
+  /api/stats:
+    get:
+      operationId: stats
+      summary: Returns stats about indexing
+      description: |
+        Returns stats about indexing. If there wasn't any indexing yet,
+        then returns body with zeros as values.
+      responses:
+        '200':
+          description: |
+            Returns stats about indexing. If there wasn't any indexing yet,
+            then returns body with zeros as values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsResponseBody'
+              example:
+                documents: 10000
+                buildTime: 14095
+                threads: 2
+
+
+components:
+  schemas:
+    HealthResponseBody:
+      description: Health response body
+      type: object
+      additionalProperties: false
+      required: [status, ollama]
+      properties:
+        status:
+          type: string
+        ollama:
+          type: boolean
+        
+    IndexingRequestBody:
+      description: Indexing request body
+      type: object
+      additionalProperties: false
+      required: [threads]
+      properties:
+        threads:
+          type: integer
+      
+    IndexingValidationFailedResponseBody:
+      description: Indexing response body when request body is invalid
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+    
+    SearchRequestBody:
+      description: Search request body
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query:
+          type: string
+    
+    SearchResultsResponseBody:
+      description: Search response body when request completed successfully
+      type: object
+      additionalProperties: false
+      required: [amount, results]
+      properties:
+        amount:
+          type: integer
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+    
+    SearchValidationFailedResponseBody:
+      description: Search response body when request body is invalid
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+    
+    StatsResponseBody:
+      description: Stats response body
+      type: object
+      additionalProperties: false
+      required: [documents, buildTime, threads]
+      properties:
+        documents:
+          type: integer
+        buildTime:
+          type: integer
+        threads:
+          type: integer
