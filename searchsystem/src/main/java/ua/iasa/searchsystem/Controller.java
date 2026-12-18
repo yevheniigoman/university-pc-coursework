@@ -59,7 +59,7 @@ public class Controller {
 
         var queue = new ConcurrentLinkedQueue<DocumentMetadata>();
         int queueSize = 0;
-        Path dir = Paths.get("../data/D1GB");
+        Path dir = Paths.get("./data/D184MB");
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             int id = 1;
             for (Path path : stream) {
@@ -98,7 +98,7 @@ public class Controller {
             latestReportedProgress.set(percents);
         };
         var scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
-        scheduledExecutor.scheduleAtFixedRate(progressTask, 0, 2, TimeUnit.SECONDS);
+        scheduledExecutor.scheduleAtFixedRate(progressTask, 0, 1, TimeUnit.SECONDS);
 
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
             .thenRun(() -> {
