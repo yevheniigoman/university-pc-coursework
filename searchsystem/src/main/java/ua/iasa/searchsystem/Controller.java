@@ -130,6 +130,12 @@ public class Controller {
     @PostMapping("/api/search")
     public ResponseEntity<SearchResponseDto> search(@RequestBody SearchRequestDto requestBody) {
         String query = requestBody.query();
+        if (query == null) {
+            var responseBody = new SearchResponseDto("query must be specified", null, null);
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(responseBody);
+        }
+
         var postings = index.get(query.toLowerCase());
 
         List<SearchResultDto> results;
@@ -139,7 +145,7 @@ public class Controller {
             results = postings.stream().map(id ->
                     new SearchResultDto(id, documentNames.get(id))).toList();
         }
-        var responseBody = new SearchResponseDto(results.size(), results);
+        var responseBody = new SearchResponseDto(null, results.size(), results);
         return ResponseEntity.status(HttpStatus.OK).body(responseBody);
     }
 
