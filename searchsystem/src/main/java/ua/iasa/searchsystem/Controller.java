@@ -21,11 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.Executors;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -49,70 +45,84 @@ public class Controller {
     }
 
     @PostMapping("/api/index")
-    public ResponseEntity<Void> index(@RequestBody IndexRequestDto requestBody) throws IOException {
+    public ResponseEntity<IndexResponseDto> index(@RequestBody IndexRequestDto requestBody) throws IOException {
         if (!indexing.compareAndSet(false, true)) {
             return ResponseEntity.status(HttpStatus.LOCKED).build();
         }
 
-        var nextIndex = new AdvancedConcurrentInvertedIndex();
-        var nextDocumentNames = new HashMap<Integer, String>();
+        int numThreads;
+        if (requestBody.threads() == null || (numThreads = requestBody.threads()) <= 0) {
+            indexing.set(false);
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(new IndexResponseDto("numThreads must be greater than 0"));
+        }
 
-        var queue = new ConcurrentLinkedQueue<DocumentMetadata>();
-        int queueSize = 0;
-        Path dir = Paths.get("./data/D184MB");
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
-            int id = 1;
-            for (Path path : stream) {
-                if (Files.isRegularFile(path)) {
-                    queueSize++;
-                    queue.add(new DefaultDocumentMetadata(id, path.toString()));
-                    nextDocumentNames.put(id, path.getFileName().toString());
-                    id++;
+        var executor = Executors.newFixedThreadPool(numThreads);
+        var scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
+
+        try {
+            var nextIndex = new AdvancedConcurrentInvertedIndex();
+            var nextDocumentNames = new HashMap<Integer, String>();
+
+            var queue = new ConcurrentLinkedQueue<DocumentMetadata>();
+            int queueSize = 0;
+            Path dir = Paths.get("./data/D1GB");
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+                int id = 1;
+                for (Path path : stream) {
+                    if (Files.isRegularFile(path)) {
+                        queueSize++;
+                        queue.add(new DefaultDocumentMetadata(id, path.toString()));
+                        nextDocumentNames.put(id, path.getFileName().toString());
+                        id++;
+                    }
                 }
             }
+
+            var futures = new ArrayList<CompletableFuture<Void>>();
+            var processed = new AtomicInteger(0);
+
+            long start = System.nanoTime();
+            for (int i = 0; i < numThreads; i++) {
+                var future = CompletableFuture.supplyAsync(() -> {
+                    try {
+                        var routine = new InvertedIndexConstructionRoutine(queue, nextIndex, processed);
+                        return routine.call();
+                    } catch (Exception e) {
+                        throw new CompletionException(e);
+                    }
+                }, executor);
+                futures.add(future);
+            }
+
+            var latestReportedProgress = new AtomicInteger(0);
+            int numDocuments = queueSize;
+            Runnable progressTask = () -> {
+                int percents = (int) ((double) processed.get() / numDocuments * 100);
+                webSocketHandler.reportProgress(percents);
+                latestReportedProgress.set(percents);
+            };
+            scheduledExecutor.scheduleAtFixedRate(progressTask, 0, 1, TimeUnit.SECONDS);
+
+            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
+                    .thenRun(() -> {
+                        long buildTime = (System.nanoTime() - start) / 1_000_000;
+                        index = nextIndex;
+                        documentNames = nextDocumentNames;
+                        stats = new StatsDto(numDocuments, buildTime, numThreads);
+                        executor.shutdownNow();
+                        scheduledExecutor.shutdownNow();
+                        if (latestReportedProgress.get() != 100) {
+                            webSocketHandler.reportProgress(100);
+                        }
+                        indexing.set(false);
+                    });
+        } catch (Exception e) {
+            executor.shutdownNow();
+            scheduledExecutor.shutdownNow();
+            indexing.set(false);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
-
-        int numThreads = requestBody.threads();
-        var executor = Executors.newFixedThreadPool(numThreads);
-        var futures = new ArrayList<CompletableFuture<Void>>();
-        var processed = new AtomicInteger(0);
-
-        long start = System.nanoTime();
-        for (int i = 0; i < numThreads; i++) {
-            var future = CompletableFuture.supplyAsync(() -> {
-                try {
-                    var routine = new InvertedIndexConstructionRoutine(queue, nextIndex, processed);
-                    return routine.call();
-                } catch (Exception e) {
-                    throw new CompletionException(e);
-                }
-            }, executor);
-            futures.add(future);
-        }
-
-        var latestReportedProgress = new AtomicInteger(0);
-        int numDocuments = queueSize;
-        Runnable progressTask = () -> {
-            int percents = (int) ((double)processed.get() / numDocuments * 100);
-            webSocketHandler.reportProgress(percents);
-            latestReportedProgress.set(percents);
-        };
-        var scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
-        scheduledExecutor.scheduleAtFixedRate(progressTask, 0, 1, TimeUnit.SECONDS);
-
-        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
-            .thenRun(() -> {
-                long buildTime = (System.nanoTime() - start) / 1_000_000;
-                index = nextIndex;
-                documentNames = nextDocumentNames;
-                stats = new StatsDto(numDocuments, buildTime, numThreads);
-                executor.shutdownNow();
-                scheduledExecutor.shutdownNow();
-                if (latestReportedProgress.get() != 100) {
-                    webSocketHandler.reportProgress(100);
-                }
-                indexing.set(false);
-            });
 
         return ResponseEntity.status(HttpStatus.ACCEPTED).build();
     }
