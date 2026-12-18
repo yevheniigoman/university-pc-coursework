@@ -2,7 +2,7 @@ package ua.iasa.searchsystem;
 
 import ua.iasa.searchsystem.dto.*;
 import ua.iasa.searchsystem.core.InvertedIndex;
-import ua.iasa.searchsystem.core.AdvancedConcurrentInvertedIndex;
+import ua.iasa.searchsystem.core.ConcurrentInvertedIndex;
 import ua.iasa.searchsystem.core.construction.DocumentMetadata;
 import ua.iasa.searchsystem.core.construction.DefaultDocumentMetadata;
 import ua.iasa.searchsystem.core.construction.InvertedIndexConstructionRoutine;
@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class Controller {
     private final WebSocketHandler webSocketHandler;
 
-    private volatile InvertedIndex index = new AdvancedConcurrentInvertedIndex();
+    private volatile InvertedIndex index = new ConcurrentInvertedIndex();
     private volatile Map<Integer, String> documentNames = Map.of();
     private volatile StatsDto stats = new StatsDto(0, 0, 0);
     private AtomicBoolean indexing = new AtomicBoolean(false);
@@ -61,7 +61,7 @@ public class Controller {
         var scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
 
         try {
-            var nextIndex = new AdvancedConcurrentInvertedIndex();
+            var nextIndex = new ConcurrentInvertedIndex();
             var nextDocumentNames = new HashMap<Integer, String>();
 
             var queue = new ConcurrentLinkedQueue<DocumentMetadata>();

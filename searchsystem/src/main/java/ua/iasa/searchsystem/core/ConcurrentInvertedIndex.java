@@ -8,24 +8,26 @@ import java.util.TreeSet;
 import java.util.Objects;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.concurrent.locks.Condition;
+import java.util.concurrent.CountDownLatch;
 
 public class ConcurrentInvertedIndex implements InvertedIndex {
     record Node(int hash, String term, SortedSet<Integer> postings) implements Entry {}
+    record ResizeState(LinkedList<Node>[] tab, LinkedList<Node>[] nextTab, AtomicInteger nextIdx, CountDownLatch latch) {}
 
     private static final int DEFAULT_INITIAL_CAPACITY = 1 << 5;
     private static final int MAXIMUM_INITIAL_CAPACITY = 1 << 30;
+    private static final int NUM_STRIDES = 1 << 7;
     private static final double LOAD_FACTOR = 0.75;
 
     private volatile LinkedList<Node>[] table;
     private final AtomicInteger size = new AtomicInteger(0);
-    private final ReentrantLock[] strides = new ReentrantLock[1 << 7];
+    private final Lock[] strides = new ReentrantLock[NUM_STRIDES];
     private volatile int threshold;
 
-    private final ReentrantLock resizeLock = new ReentrantLock();
-    private final Condition resizeFinished = resizeLock.newCondition();
-    private boolean resizing = false;
+    private final Lock resizeLock = new ReentrantLock();
+    private volatile ResizeState resizeState;
 
     public ConcurrentInvertedIndex() {
         this(DEFAULT_INITIAL_CAPACITY);
@@ -35,9 +37,13 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
         if (initialCapacity <= 0) {
             throw new IllegalArgumentException("Initial capacity must be greater than 0.");
         }
-        if (initialCapacity > MAXIMUM_INITIAL_CAPACITY) {
+
+        if (initialCapacity < NUM_STRIDES) {
+            initialCapacity = NUM_STRIDES;
+        } else if (initialCapacity > MAXIMUM_INITIAL_CAPACITY) {
             initialCapacity = MAXIMUM_INITIAL_CAPACITY;
         }
+
         Arrays.setAll(strides, _ -> new ReentrantLock());
         threshold = tableSizeFor(initialCapacity);
     }
@@ -51,23 +57,16 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
         }
 
         int hash = hash(term);
-        int bucketIdx;
-        int strideIdx;
+        int strideIdx = strideIndex(hash);
 
-        resizeLock.lock();
-        try {
-            while (resizing) {
-                resizeFinished.awaitUninterruptibly();
-            }
-
-            bucketIdx = bucketIndex(table, hash);
-            strideIdx = bucketToStrideIndex(table, strides, bucketIdx);
-            strides[strideIdx].lock();
-        } finally {
-            resizeLock.unlock();
+        ResizeState state = resizeState;
+        if (state != null) {
+            helpResize(state);
         }
 
+        strides[strideIdx].lock();
         try {
+            int bucketIdx = bucketIndex(table, hash);
             if (table[bucketIdx] == null) {
                 var newNode = new Node(hash, term, new TreeSet<>(Set.of(docId)));
                 table[bucketIdx] = new LinkedList<>(List.of(newNode));
@@ -92,7 +91,7 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
             strides[strideIdx].unlock();
         }
 
-        if (size.get() > threshold) {
+        if (resizeState == null && size.get() > threshold) {
             resize();
         }
     }
@@ -106,28 +105,21 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
         }
 
         int hash = hash(term);
-        int bucketIdx;
-        int strideIdx;
+        int strideIdx = strideIndex(hash);
 
-        resizeLock.lock();
-        try {
-            while (resizing) {
-                resizeFinished.awaitUninterruptibly();
-            }
-
-            bucketIdx = bucketIndex(table, hash);
-            strideIdx = bucketToStrideIndex(table, strides, bucketIdx);
-            strides[strideIdx].lock();
-        } finally {
-            resizeLock.unlock();
+        ResizeState state = resizeState;
+        if (state != null) {
+            helpResize(state);
         }
 
+        strides[strideIdx].lock();
         try {
+            int bucketIdx = bucketIndex(table, hash);
             if (table[bucketIdx] != null) {
                 LinkedList<Node> bucket = table[bucketIdx];
                 for (Node node : bucket) {
                     if (node.term.equals(term)) {
-                        return node.postings;
+                        return new TreeSet<>(node.postings);
                     }
                 }
             }
@@ -150,49 +142,65 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
     }
 
     private void resize() {
-        resizeLock.lock();
-        try {
-            if (resizing || size.get() <= threshold) {
-                return;
-            }
-            resizing = true;
-        } finally {
-            resizeLock.unlock();
+        LinkedList<Node>[] tab = table;
+        if (resizeState != null) {
+            return;
         }
 
-        for (ReentrantLock stride : strides) {
+        for (var stride : strides) {
             stride.lock();
         }
 
         try {
-            LinkedList<Node>[] nextTable = new LinkedList[table.length << 1];
-            for (LinkedList<Node> bucket : table) {
-                if (bucket != null) {
-                    for (Node node : bucket) {
-                        int nextTabBucketIdx = bucketIndex(nextTable, node.hash);
-                        if (nextTable[nextTabBucketIdx] == null) {
-                            nextTable[nextTabBucketIdx] = new LinkedList<>(List.of(node));
-                        } else {
-                            LinkedList<Node> nextTabBucket = nextTable[nextTabBucketIdx];
-                            nextTabBucket.addLast(node);
-                        }
-                    }
+            if (tab != table || resizeState != null || size.get() <= threshold) {
+                return;
+            }
+            LinkedList<Node>[] nextTab = new LinkedList[table.length << 1];
+            var latch = new CountDownLatch(table.length);
+            var nextIdx = new AtomicInteger(0);
+            resizeState = new ResizeState(table, nextTab, nextIdx, latch);
+
+            ResizeState state = resizeState;
+            helpResize(state);
+
+            boolean interrupted = false;
+            while (true) {
+                try {
+                    state.latch.await();
+                    break;
+                } catch (InterruptedException e) {
+                    interrupted = true;
                 }
             }
-            table = nextTable;
-            threshold = (int) (table.length * LOAD_FACTOR);
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+
+            threshold = (int) (state.nextTab.length * LOAD_FACTOR);
+            table = state.nextTab;
         } finally {
+            resizeState = null;
+
             for (int i = strides.length - 1; i >= 0; i--) {
                 strides[i].unlock();
             }
+        }
+    }
 
-            resizeLock.lock();
-            try {
-                resizing = false;
-                resizeFinished.signalAll();
-            } finally {
-                resizeLock.unlock();
+    private void helpResize(ResizeState state) {
+        int bucketIdx;
+        while ((bucketIdx = state.nextIdx.getAndIncrement()) < state.tab.length) {
+            LinkedList<Node> bucket = state.tab[bucketIdx];
+            if (bucket != null) {
+                for (Node node : bucket) {
+                    int newBucketIdx = bucketIndex(state.nextTab, node.hash);
+                    if (state.nextTab[newBucketIdx] == null) {
+                        state.nextTab[newBucketIdx] = new LinkedList<>();
+                    }
+                    state.nextTab[newBucketIdx].addLast(node);
+                }
             }
+            state.latch.countDown();
         }
     }
 
@@ -215,11 +223,7 @@ public class ConcurrentInvertedIndex implements InvertedIndex {
         return (table.length - 1) & hash;
     }
 
-    private static int bucketToStrideIndex(LinkedList<Node>[] table, Object[] strides, int bucketIdx) {
-        Objects.requireNonNull(table);
-        if (table.length <= strides.length) {
-            return bucketIdx;
-        }
-        return bucketIdx * strides.length / table.length;
+    private int strideIndex(int hash) {
+        return (strides.length - 1) & hash;
     }
 }
