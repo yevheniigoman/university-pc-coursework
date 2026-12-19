@@ -3,7 +3,7 @@ WORKDIR /builder
 
 COPY pom.xml mvnw ./
 COPY .mvn .mvn
-RUN chmod +x mvnw && ./mvnw dependency:go-offline --batch-mode
+RUN sed -i 's/\r$//' mvnw && chmod +x mvnw && ./mvnw dependency:go-offline --batch-mode
 
 COPY src src
 RUN ./mvnw package -DskipTests --batch-mode
